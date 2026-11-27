@@ -1,0 +1,52 @@
+name: Duck detector Android build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  build-manager:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Build Duck detector debug APK
+        working-directory: manager
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :app:assembleDebug \
+            -PKSU_PACKAGE_NAME=com.eltavine.duckdetector \
+            -PKSU_NAME="Duck detector"
+
+      - name: Verify APK package ID
+        shell: bash
+        run: |
+          APK="$(find manager/app/build/outputs/apk/debug -name '*.apk' -print -quit)"
+          test -n "$APK"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
+          test -x "$AAPT"
+          "$AAPT" dump badging "$APK" | grep -F "package: name='com.eltavine.duckdetector'"
+          "$AAPT" dump badging "$APK" | grep -F "application-label:'Duck detector'"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Duck-detector-debug-APK
+          path: manager/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+          
