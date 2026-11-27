@@ -1,0 +1,70 @@
+name: Duck detector manager build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "pin/android14-6.1/kowsu"
+      - main
+      - master
+    paths:
+      - "manager/**"
+      - ".github/workflows/duckdetector-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-manager:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout selected branch
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build debug manager APK
+        working-directory: manager
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon :app:assembleDebug \
+            -PKSU_PACKAGE_NAME=com.eltavine.duckdetector \
+            -PKSU_NAME="Duck detector"
+
+      - name: Verify APK identity, launcher entry and ARM64 libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find manager/app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$APK"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          test -x "$AAPT"
+
+          BADGING="$("$AAPT" dump badging "$APK")"
+          echo "$BADGING" | grep -F "package: name='com.eltavine.duckdetector'"
+          echo "$BADGING" | grep -F "application-label:'Duck detector'"
+          echo "$BADGING" | grep -F "launchable-activity:"
+
+          unzip -l "$APK" | grep -E 'lib/arm64-v8a/.*\.so$' || {
+            echo "ERROR: no ARM64 native libraries found"
+            exit 1
+          }
+
+          echo "APK identity, launcher entry and ARM64 native-library checks passed."
+          sha256sum "$APK"
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Duck-detector-debug-APK
+          path: manager/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+          
